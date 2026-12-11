@@ -18,20 +18,20 @@ Built on the KAIMEA Collector shell (offline storage, Google Sheet sync, install
 
 | File | What | Tested accuracy (fruit kept out of training) |
 |---|---|---|
-| `models/tomato_ripeness3_hgb_v1.json` | three stages | 89% correct; never unripe for ripe or ripe for unripe |
+| `models/tomato_ripeness3_hgb_v2.json` | three stages (v2, 11 Dec 2026) | greenhouse (Laboro test, 1,981 fruit): 95% correct, 1 unripe called ripe; plain background (IEEE, grouped CV): 87% correct |
 | `models/tomato_ripeness_hgb_v1.json` | USDA six stages | exact stage 65%, within one stage 98% |
 
-Both were trained on 1,616 single fruit from the IEEE tomato maturity set (Roboflow export, CC BY 4.0). Accuracy on your own camera and lighting has not been measured yet: the "Your call" buttons are there to measure it.
+The six-stage model was trained on 1,616 single fruit from the IEEE tomato maturity set (Roboflow export, CC BY 4.0). The three-stage v2 model was trained on those plus 7,759 greenhouse fruit from Laboro Tomato (CC BY-NC 4.0, non-commercial use only). Accuracy on your own camera and lighting has not been measured yet: the "Your call" buttons are there to measure it.
 
-### Fruit outliner (v1.1, 11 Dec 2026)
+### Fruit outliner (v2 since app v1.3.0)
 
 | File | What | Tested on photos kept out of training |
 |---|---|---|
-| `models/tomato_outline_yolo11n_v1.onnx` | finds and outlines fruit (YOLO11n-seg, 512 px) | greenhouse (Laboro test, 161 photos, 1,996 fruit): 80% of fruit found, 89% of outlines are fruit (colour rule: 3–6%); plain background: 300/300 single fruit, 185/185 in 40 multi-fruit photos |
+| `models/tomato_outline_yolo11n_v2.onnx` | finds and outlines fruit (YOLO11n-seg, 512 px; v2, 11 Dec 2026) | greenhouse (Laboro test, 161 photos, 1,996 fruit): 83% of labelled fruit found; 2.5% of outlines are not fruit (leaves, calyx/stalk, clips, hands), checked by eye, vs 3.2% for v1; plain background: 300/300 single fruit, 185/185 in 40 multi-fruit photos |
 
-Fine-tuned from Ultralytics' COCO-pretrained YOLO11n-seg on the Laboro Tomato training photos (CC BY-NC 4.0, so **non-commercial use only**). Runs on the phone with onnxruntime-web (MIT), about 0.3–0.5 s per photo on a laptop browser; phones are slower.
+Fine-tuned from Ultralytics' COCO-pretrained YOLO11n-seg on the Laboro Tomato training photos plus 400 fruit-free tiles (leaves, stalks, plastic) cut from them, with copy-paste augmentation (CC BY-NC 4.0, so **non-commercial use only**). Runs on the phone with onnxruntime-web (MIT), about 0.3–0.5 s per photo on a laptop browser; phones are slower.
 
-**Known limit:** the ripeness models were trained on single fruit on plain backgrounds. On greenhouse photos the outlines are good, but green fruit are often graded Ripe (on Laboro test photos only 35% of labels agreed, and 673 green fruit were called Ripe). Use the "Your call" buttons on plant photos.
+**Known limit:** with three-stage v2, labels on the Laboro greenhouse test photos agree 95% of the time (v1: 35%). Those photos come from the same greenhouse setup as the training photos, so expect lower on your farm; use the "Your call" buttons to measure it. The six-stage USDA stage is still v1 (plain-background photos only).
 
 ## Best photos
 

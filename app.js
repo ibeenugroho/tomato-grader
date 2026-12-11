@@ -16,12 +16,12 @@
 
   /* ---------- models (frozen v1, checked by SHA-256 when the phone allows it) ---------- */
   var MODEL_FILES = {
-    m3: { file: "models/tomato_ripeness3_hgb_v1.json", sha: "12accdf43ee5e47ed7e6d19b9b069bc0954f4f1bfcf0ccd5e0fd60b0b56ec1b7", name: "three-stage v1" },
+    m3: { file: "models/tomato_ripeness3_hgb_v2.json", sha: "c94acbb9c91fb4b7430c983d6e2c0857e6e1e2b8e1bce668fea4cd9beb5c72c2", name: "three-stage v2 (Laboro + IEEE)" },
     m6: { file: "models/tomato_ripeness_hgb_v1.json", sha: "de304150f2c0fe11450090c67e2b085273360920748d020d5eb232127d4d0578", name: "USDA six-stage v1" }
   };
   var MODELS = {}, modelState = { m3: "loading", m6: "loading", seg: "loading" };
   /* fruit outliner (v1.1): a small neural network that finds and outlines each fruit; grading stays on the frozen models */
-  var OUTLINER = { file: "models/tomato_outline_yolo11n_v1.onnx", sha: "f7eeb34f363042b4d13bb6413e9713217970dc6052ed2bfab491a9d6e2f64607", name: "outliner v1 (YOLO11n-seg, Laboro Tomato)" };
+  var OUTLINER = { file: "models/tomato_outline_yolo11n_v2.onnx", sha: "d033aeee6b33be56f8c9dc7f5fcdbc0af847a3f2e22b1a5da05611ec16187a64", name: "outliner v2 (YOLO11n-seg, Laboro Tomato + fruit-free tiles)" };
   function loadOutliner() {
     if (!window.SEG) { modelState.seg = "missing"; return Promise.resolve(); }
     return SEG.load(OUTLINER.file, OUTLINER.sha).then(function (st) { modelState.seg = st; });
@@ -77,7 +77,7 @@
       instBtn: "Pasang aplikasi", instLater: "Nanti", instDone: "Aplikasi terpasang di layar utama.",
       instAndroid: "Buka menu Chrome (⋮) di kanan atas, lalu pilih \"Instal aplikasi\" atau \"Tambahkan ke layar utama\".",
       instIOS: "Ketuk tombol Bagikan (kotak dengan panah ke atas) di Safari, lalu pilih \"Tambah ke Layar Utama\".",
-      accNote: "Akurasi (diuji pada 1.616 buah yang tidak dipakai melatih): 3 tahap benar 89%; tahap USDA tepat 65%, selisih paling banyak satu tahap 98%. Diuji pada foto satu set kamera; akurasi di HP Anda belum diukur. Peringatan: pada foto di tanaman (greenhouse), garis buah sudah baik tetapi tomat hijau sering dinilai Matang; periksa dengan tombol \"Penilaian Anda\"."
+      accNote: "Akurasi 3 tahap (buah yang tidak dipakai melatih): 95% di foto greenhouse (1.981 buah), 87% di latar polos (1.616 buah). USDA 6 tahap (1.616 buah latar polos): tahap USDA tepat 65%, selisih paling banyak satu tahap 98%. Diuji pada foto dari dua set kamera; akurasi di HP Anda belum diukur. Model 3 tahap v2 dilatih juga dengan foto greenhouse (Laboro, Jepang); tahap USDA 6 tingkat masih dari foto latar polos."
     },
     en: {
       sub: "Ripeness Grader", tabForm: "New grading", tabList: "Records", tabSet: "Settings",
@@ -114,7 +114,7 @@
       instBtn: "Install app", instLater: "Later", instDone: "App installed on your home screen.",
       instAndroid: "Open the Chrome menu (⋮) at the top right, then choose \"Install app\" or \"Add to Home screen\".",
       instIOS: "Tap the Share button (square with an up arrow) in Safari, then choose \"Add to Home Screen\".",
-      accNote: "Accuracy (tested on 1,616 fruit kept out of training): three stages right 89% of the time; exact USDA stage 65%, within one stage 98%. Tested on photos from one camera setup; accuracy on your phone has not been measured. Warning: on photos of fruit on the plant (greenhouse), outlines are good but green tomatoes are often graded Ripe; check them with the \"Your call\" buttons."
+      accNote: "Three-stage accuracy (fruit kept out of training): 95% on greenhouse photos (1,981 fruit), 87% on plain backgrounds (1,616 fruit). USDA six stages (1,616 plain-background fruit): exact USDA stage 65%, within one stage 98%. Tested on photos from two camera setups; accuracy on your phone has not been measured. The three-stage model v2 is also trained on greenhouse photos (Laboro, Japan); the six-step USDA stage still comes from plain-background photos only."
     }
   };
   var lang = LS.get("tg.lang", "id");

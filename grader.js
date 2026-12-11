@@ -114,5 +114,69 @@ function analyze(img,o,M){
     return {i:i+1,x0:r.x0,y0:r.y0,x1:r.x1,y1:r.y1,n:r.n,hull:r.hull,touch:r.touch,p3,k3:am(p3),p6,k6:am(p6)}});
   return {W,H,fruits,rejected:det.rejected};
 }
-return {analyze,mlFeat,predictM,DEF};
+/* ---- v1.1: grading inside network outlines ----
+ * mlFeatMask is mlFeat with one change: a pixel counts only if it is inside the same 80% ellipse of the box AND
+ * belongs to this fruit's outline, so a neighbouring fruit or leaf inside the box no longer leaks into the colour
+ * features. Features and models are otherwise identical (frozen v1). */
+function mlFeatMask(d,W,x0,y0,x1,y1,own,id){
+  const w=x1-x0,h=y1-y0,H=[],S=[],V=[],R=[],G=[],B=[],inE=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const j=4*((y0+y)*W+x0+x),r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),dd=mx-mn;
+    const sdiv=mx>0?rint(1044480/mx):0,hdiv=dd>0?rint(1048576/(6*dd)):0,S8=(dd*sdiv+2048)>>12;
+    let h8=mx===r?g-b:mx===g?b-r+2*dd:r-g+4*dd;h8=Math.floor((h8*hdiv+2048)/4096);if(h8<0)h8+=256;h8=Math.min(255,Math.max(0,h8));
+    const ex=(x-(w-1)/2)/(0.8*w/2),ey=(y-(h-1)/2)/(0.8*h/2),mine=own[(y0+y)*W+x0+x]===id;
+    H.push(h8*360/256);S.push(S8/255);V.push(mx/255);R.push(r);G.push(g);B.push(b);inE.push(mine&&ex*ex+ey*ey<=1)}
+  if(inE.filter(Boolean).length<30)for(let y=0,k=0;y<h;y++)for(let x=0;x<w;x++,k++)inE[k]=own[(y0+y)*W+x0+x]===id;
+  let m=H.map((_,i)=>inE[i]&&V[i]>=.15&&S[i]>=.15);if(m.filter(Boolean).length<30)m=inE.slice();
+  const hs=new Array(144).fill(0);let tot=0;const Ls=[],As=[],Bs=[];
+  for(let i=0;i<H.length;i++){if(!m[i])continue;
+    const s=S[i];if(s>=SBIN[0]&&s<=SBIN[4]){let sb=s<.3?0:s<.5?1:s<.7?2:3;hs[Math.min(35,Math.floor(H[i]/10))*4+sb]++;tot++}
+    const L=labCV(R[i],G[i],B[i]);Ls.push(L[0]);As.push(L[1]);Bs.push(L[2])}
+  if(!Ls.length)return null;
+  const f=hs.map(v=>v/Math.max(tot,1));
+  for(const a of[Ls,As,Bs]){const s=a.slice().sort((p,q)=>p-q);for(const q of[10,50,90])f.push(pct(s,q))}
+  const mean=a=>a.reduce((p,q)=>p+q,0)/a.length;f.push(mean(As)/(Math.abs(mean(Bs))+1e-3));
+  let hh=[];for(let i=0;i<H.length;i++)if(m[i]&&S[i]>=.3)hh.push(H[i]);if(!hh.length)for(let i=0;i<H.length;i++)if(m[i])hh.push(H[i]);
+  let red=0,grn=0;for(const v of hh){const rd=v<=34||v>=330;if(rd)red++;else if(v>=46&&v<=200)grn++}
+  const n=Math.max(hh.length,1);f.push(100*(n-grn)/n,100*red/n);return f}
+/* outline of one fruit: Moore-neighbour trace of its largest connected piece, then Douglas-Peucker to ~1 px */
+function traceOutline(own,W,H,id,x0,y0,x1,y1){
+  const bw=x1-x0+3,bh=y1-y0+3,g=new Uint8Array(bw*bh);              // 1-px empty border around the box
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(own[y*W+x]===id)g[(y-y0+1)*bw+(x-x0+1)]=1;
+  const comp=new Int32Array(bw*bh),q=new Int32Array(bw*bh);let C=0,bestC=0,bestN=0,bestStart=-1;
+  for(let i=0;i<g.length;i++){if(!g[i]||comp[i])continue;C++;let hd=0,tl=0;q[tl++]=i;comp[i]=C;
+    while(hd<tl){const p=q[hd++];for(const n of[p-1,p+1,p-bw,p+bw])if(g[n]&&!comp[n]){comp[n]=C;q[tl++]=n}}
+    if(tl>bestN){bestN=tl;bestC=C;bestStart=i}}
+  if(bestStart<0)return {poly:[],n:0};
+  const D=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]],inC=(x,y)=>comp[y*bw+x]===bestC;
+  const sx=bestStart%bw,sy=(bestStart-sx)/bw,pts=[[sx,sy]];               // raster-first pixel: its west neighbour is empty
+  let cx=sx,cy=sy,dir=0,guard=0;
+  if(bestN>1)while(guard++<8*bestN+16){let mv=-1;
+    for(let k=0;k<8;k++){const dd=(dir+6+k)%8;if(inC(cx+D[dd][0],cy+D[dd][1])){mv=dd;break}}
+    if(mv<0)break;cx+=D[mv][0];cy+=D[mv][1];dir=mv;if(cx===sx&&cy===sy)break;pts.push([cx,cy])}
+  const P=pts.map(p=>[p[0]+x0-1,p[1]+y0-1]);
+  const dp=(a,b,tol)=>{if(b-a<2)return [P[a]];let mx=-1,mi=a;const [ax,ay]=P[a],[bx,by]=P[b],L=Math.hypot(bx-ax,by-ay)||1;
+    for(let i=a+1;i<b;i++){const dd=Math.abs((bx-ax)*(ay-P[i][1])-(ax-P[i][0])*(by-ay))/L;if(dd>mx){mx=dd;mi=i}}
+    return mx>tol?dp(a,mi,tol).concat(dp(mi,b,tol)):[P[a]]};
+  // a closed contour starts and ends side by side, so split it at the point farthest from the start first
+  let far=0,fd=-1;for(let i=1;i<P.length;i++){const dd=Math.hypot(P[i][0]-P[0][0],P[i][1]-P[0][1]);if(dd>fd){fd=dd;far=i}}
+  const poly=P.length>6?dp(0,far,1.0).concat(dp(far,P.length-1,1.0),[P[P.length-1]]):P;
+  return {poly,n:bestN}}
+/* grade(ImageData, SEG.detect output, models): same fruit objects as analyze(), outlines from the network */
+function gradeOutlines(img,seg,M){
+  const W=img.width,H=img.height,N=W*H,d=img.data,own=seg.own,minA=Math.max(60,N*.0004);
+  const st={};for(let i=0;i<N;i++){const l=own[i];if(!l)continue;const x=i%W,y=(i-x)/W;let s=st[l];
+    if(!s)s=st[l]={n:0,x0:W,y0:H,x1:-1,y1:-1};s.n++;if(x<s.x0)s.x0=x;if(x>s.x1)s.x1=x;if(y<s.y0)s.y0=y;if(y>s.y1)s.y1=y}
+  const am=p=>p?p.indexOf(Math.max(...p)):-1,fruits=[];
+  seg.dets.forEach(det=>{const s=st[det.id];if(!s||s.n<minA)return;
+    const o=traceOutline(own,W,H,det.id,s.x0,s.y0,s.x1,s.y1);if(o.poly.length<3)return;
+    let p3=null,p6=null;
+    if(s.x1-s.x0>8&&s.y1-s.y0>8){const f=mlFeatMask(d,W,s.x0,s.y0,s.x1+1,s.y1+1,own,det.id);if(f){if(M&&M.m3)p3=predictM(M.m3,f);if(M&&M.m6)p6=predictM(M.m6,f)}}
+    fruits.push({x0:s.x0,y0:s.y0,x1:s.x1,y1:s.y1,n:s.n,hull:o.poly,touch:s.x0<=1||s.y0<=1||s.x1>=W-2||s.y1>=H-2,conf:det.score,p3,k3:am(p3),p6,k6:am(p6)})});
+  // number fruit top-to-bottom, left-to-right (rows of about one fruit height)
+  const rowH=fruits.length?fruits.map(f=>f.y1-f.y0).sort((a,b)=>a-b)[fruits.length>>1]:1;
+  fruits.sort((a,b)=>Math.floor((a.y0+a.y1)/2/rowH)-Math.floor((b.y0+b.y1)/2/rowH)||a.x0-b.x0);
+  fruits.forEach((f,i)=>f.i=i+1);
+  return {W,H,fruits,rejected:0,method:"net"}}
+return {analyze,mlFeat,mlFeatMask,traceOutline,gradeOutlines,predictM,DEF};
 })();

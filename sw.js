@@ -2,8 +2,8 @@
  * Network first: with signal, the phone always gets the newest files (and refreshes its saved copy);
  * with no signal, it uses the saved copy. Bump CACHE when you publish a new version.
  */
-var CACHE = "tomato-grader-v1.0.2";
-var SHELL = ["./", "index.html", "app.js", "grader.js", "config.js", "manifest.webmanifest", "models/tomato_ripeness3_hgb_v1.json", "models/tomato_ripeness_hgb_v1.json", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/favicon-64.png"];
+var CACHE = "tomato-grader-v1.1.1";
+var SHELL = ["./", "index.html", "app.js", "grader.js", "seg.js", "vendor/ort/ort.wasm.min.js", "vendor/ort/ort-wasm-simd-threaded.mjs", "vendor/ort/ort-wasm-simd-threaded.wasm", "models/tomato_outline_yolo11n_v1.onnx", "config.js", "manifest.webmanifest", "models/tomato_ripeness3_hgb_v1.json", "models/tomato_ripeness_hgb_v1.json", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/favicon-64.png"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {

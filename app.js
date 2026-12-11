@@ -19,7 +19,13 @@
     m3: { file: "models/tomato_ripeness3_hgb_v1.json", sha: "12accdf43ee5e47ed7e6d19b9b069bc0954f4f1bfcf0ccd5e0fd60b0b56ec1b7", name: "three-stage v1" },
     m6: { file: "models/tomato_ripeness_hgb_v1.json", sha: "de304150f2c0fe11450090c67e2b085273360920748d020d5eb232127d4d0578", name: "USDA six-stage v1" }
   };
-  var MODELS = {}, modelState = { m3: "loading", m6: "loading" };
+  var MODELS = {}, modelState = { m3: "loading", m6: "loading", seg: "loading" };
+  /* fruit outliner (v1.1): a small neural network that finds and outlines each fruit; grading stays on the frozen models */
+  var OUTLINER = { file: "models/tomato_outline_yolo11n_v1.onnx", sha: "f7eeb34f363042b4d13bb6413e9713217970dc6052ed2bfab491a9d6e2f64607", name: "outliner v1 (YOLO11n-seg, Laboro Tomato)" };
+  function loadOutliner() {
+    if (!window.SEG) { modelState.seg = "missing"; return Promise.resolve(); }
+    return SEG.load(OUTLINER.file, OUTLINER.sha).then(function (st) { modelState.seg = st; });
+  }
   function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (x) { return (x + 256).toString(16).slice(1); }).join(""); }
   function loadModels() {
     return Promise.all(Object.keys(MODEL_FILES).map(function (k) {
@@ -47,8 +53,9 @@
       gps: "Ambil lokasi GPS", gpsWait: "Mencari lokasi…", gpsNo: "Lokasi tidak tersedia", gpsAcc: "akurasi",
       required: "wajib", optional: "opsional", phone: "No. HP / WhatsApp",
       fPhoto: "Foto", take: "Ambil foto", choose: "Pilih dari galeri",
-      tip: "Taruh tomat di atas latar polos terang (misalnya kertas putih), cahaya merata, tanpa flash. Tomat boleh bersentuhan, jangan bertumpuk.",
-      field: "Mode lapang: latar daun (hanya buah yang mulai berwarna)",
+      tip: "Foto tomat di tanaman atau di meja, cahaya merata, tanpa flash, dari jarak dekat (buah terlihat jelas). Jangan memotret layar.",
+      mNet: "Garis buah: jaringan saraf", mColour: "Garis buah: aturan warna (jaringan belum siap)", outliner: "Pendeteksi garis buah",
+      field: "Mode lapang untuk aturan warna (cadangan)", showOutline: "Tampilkan garis tepi buah",
       working: "Menganalisis foto…", noFruit: "Tidak ada tomat terdeteksi. Coba latar polos terang dan cahaya lebih terang.",
       rejected: "area berwarna tidak diberi garis karena bentuknya bukan buah.",
       cut: "terpotong tepi foto",
@@ -70,7 +77,7 @@
       instBtn: "Pasang aplikasi", instLater: "Nanti", instDone: "Aplikasi terpasang di layar utama.",
       instAndroid: "Buka menu Chrome (⋮) di kanan atas, lalu pilih \"Instal aplikasi\" atau \"Tambahkan ke layar utama\".",
       instIOS: "Ketuk tombol Bagikan (kotak dengan panah ke atas) di Safari, lalu pilih \"Tambah ke Layar Utama\".",
-      accNote: "Akurasi (diuji pada 1.616 buah yang tidak dipakai melatih): 3 tahap benar 89%; tahap USDA tepat 65%, selisih paling banyak satu tahap 98%. Diuji pada foto satu set kamera; akurasi di HP Anda belum diukur."
+      accNote: "Akurasi (diuji pada 1.616 buah yang tidak dipakai melatih): 3 tahap benar 89%; tahap USDA tepat 65%, selisih paling banyak satu tahap 98%. Diuji pada foto satu set kamera; akurasi di HP Anda belum diukur. Peringatan: pada foto di tanaman (greenhouse), garis buah sudah baik tetapi tomat hijau sering dinilai Matang; periksa dengan tombol \"Penilaian Anda\"."
     },
     en: {
       sub: "Ripeness Grader", tabForm: "New grading", tabList: "Records", tabSet: "Settings",
@@ -83,8 +90,9 @@
       gps: "Get GPS location", gpsWait: "Finding location…", gpsNo: "Location unavailable", gpsAcc: "accuracy",
       required: "required", optional: "optional", phone: "Phone / WhatsApp",
       fPhoto: "Photo", take: "Take photo", choose: "Choose from gallery",
-      tip: "Put the tomatoes on a plain light background (white paper works), in even light, no flash. Fruit may touch but should not overlap.",
-      field: "Field mode: leafy background (finds colouring fruit only)",
+      tip: "Photograph tomatoes on the plant or on a table, in even light, no flash, close enough that each fruit is clear. Don't photograph a screen.",
+      mNet: "Outlines: neural network", mColour: "Outlines: colour rule (network not ready)", outliner: "Fruit outliner",
+      field: "Field mode for the colour rule (fallback)", showOutline: "Show fruit outlines",
       working: "Analysing the photo…", noFruit: "No tomatoes found. Try a plain light background and more light.",
       rejected: "coloured area(s) were not outlined because the shape is not fruit-like.",
       cut: "cut by the photo edge",
@@ -106,14 +114,14 @@
       instBtn: "Install app", instLater: "Later", instDone: "App installed on your home screen.",
       instAndroid: "Open the Chrome menu (⋮) at the top right, then choose \"Install app\" or \"Add to Home screen\".",
       instIOS: "Tap the Share button (square with an up arrow) in Safari, then choose \"Add to Home Screen\".",
-      accNote: "Accuracy (tested on 1,616 fruit kept out of training): three stages right 89% of the time; exact USDA stage 65%, within one stage 98%. Tested on photos from one camera setup; accuracy on your phone has not been measured."
+      accNote: "Accuracy (tested on 1,616 fruit kept out of training): three stages right 89% of the time; exact USDA stage 65%, within one stage 98%. Tested on photos from one camera setup; accuracy on your phone has not been measured. Warning: on photos of fruit on the plant (greenhouse), outlines are good but green tomatoes are often graded Ripe; check them with the \"Your call\" buttons."
     }
   };
   var lang = LS.get("tg.lang", "id");
   function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
   var C3 = ["#2f7d1f", "#d9860f", "#c4161c"], C6 = ["#5b9a36", "#b9b03a", "#e3a12d", "#ef8a7c", "#e2503b", "#b51d1d"];
 
-  var COLUMNS = ["record_id", "app_version", "model3", "model6", "role", "grader", "phone", "consent_at", "device", "created_at", "updated_at", "graded_at",
+  var COLUMNS = ["record_id", "app_version", "model3", "model6", "outliner", "role", "grader", "phone", "consent_at", "device", "created_at", "updated_at", "graded_at",
     "farm", "lot_id", "lat", "lng", "gps_acc_m", "photo_name", "field_mode", "n_fruit", "n_unripe", "n_mid_ripe", "n_ripe", "n_cut_edge",
     "n_your_call", "n_agree", "fruits_json", "notes"];
 
@@ -252,6 +260,7 @@
     h += "<fieldset><legend>" + esc(t("fPhoto")) + '</legend><div class="row shoot">' +
       '<label class="btnlike primary" for="cam">' + esc(t("take")) + '<input id="cam" type="file" accept="image/*" capture="environment"></label>' +
       '<label class="btnlike" for="gal">' + esc(t("choose")) + '<input id="gal" type="file" accept="image/*"></label></div>' +
+      '<label class="chip" style="margin:8px 0 2px"><input type="checkbox" id="i-outline"' + (form.outline ? " checked" : "") + ">" + esc(t("showOutline")) + "</label>" +
       '<label class="chip" style="margin:8px 0 2px"><input type="checkbox" id="i-field"' + (form.field ? " checked" : "") + ">" + esc(t("field")) + "</label>" +
       '<p class="note">' + esc(t("tip")) + "</p>" +
       '<div id="photo"></div></fieldset>';
@@ -289,35 +298,78 @@
   function analyse() {
     if (!photo) return;
     busy = true;
-    try { photo.res = TG.analyze(photo.img, { field: !!form.field }, MODELS); }
-    catch (err) { photo.res = { W: photo.img.width, H: photo.img.height, fruits: [], rejected: 0 }; toast("Error: " + (err && err.message || err), 6000); }
-    photo.you = photo.res.fruits.map(function () { return null; }); photo.sel = -1;
-    busy = false; renderPhoto();
+    var p = photo, done = function (res) {
+      if (p !== photo) return;
+      photo.res = res; photo.you = res.fruits.map(function () { return null; }); photo.sel = -1;
+      busy = false; renderPhoto();
+    }, colour = function () { var r = TG.analyze(p.img, { field: !!form.field }, MODELS); r.method = "colour"; return r; };
+    var fail = function (err) { toast("Error: " + (err && err.message || err), 6000); done({ W: p.img.width, H: p.img.height, fruits: [], rejected: 0, method: "none" }); };
+    if (window.SEG && SEG.ready()) {
+      var t0 = Date.now();
+      SEG.detect(p.img).then(function (seg) { var r = TG.gradeOutlines(p.img, seg, MODELS); r.ms = Date.now() - t0; done(r); })
+        .catch(function (e) { console.warn(e); try { done(colour()); } catch (err) { fail(err); } });
+    } else { try { done(colour()); } catch (err) { fail(err); } }
   }
   function drawPhoto(cv, small) {
     var r = photo.res, W = photo.img.width, H = photo.img.height, ctx = cv.getContext("2d");
     cv.width = W; cv.height = H; ctx.putImageData(photo.img, 0, 0);
     if (!r) return;
-    // size labels for the screen they are shown on: about 13 px of text and 2.5 px lines at the displayed width
+    // size marks for the screen they are shown on: about 13 px of text and 2.5 px lines at the displayed width
     var shown = cv.clientWidth || 0, k = shown ? W / shown : Math.max(W, H) / 540;
-    var lw = Math.max(2, Math.round(2.5 * k)), fs = Math.max(11, Math.round(13 * k));
-    ctx.font = "600 " + fs + "px system-ui,sans-serif"; ctx.lineJoin = "round";
-    var placed = [];   // label boxes already drawn, so labels never cover each other
-    r.fruits.forEach(function (f, i) {
-      var col = f.k3 >= 0 ? C3[f.k3] : "#555", sel = i === photo.sel;
+    var lw = Math.max(2, Math.round(2.5 * k)), fs = Math.max(11, Math.round(13 * k)), th = fs + 8, dot = Math.max(4, Math.round(5 * k));
+    ctx.font = "600 " + fs + "px system-ui,sans-serif"; ctx.lineJoin = "round"; ctx.lineCap = "round";
+    var colOf = function (f) { return f.k3 >= 0 ? C3[f.k3] : "#555"; };
+    var outline = function (f, fillA, w) {
       ctx.beginPath(); f.hull.forEach(function (p, j) { if (j) ctx.lineTo(p[0] + .5, p[1] + .5); else ctx.moveTo(p[0] + .5, p[1] + .5); }); ctx.closePath();
-      ctx.fillStyle = col + (sel ? "44" : "22"); ctx.fill(); ctx.lineWidth = sel ? lw * 2 : lw; ctx.strokeStyle = col; ctx.stroke();
+      if (fillA) { ctx.fillStyle = colOf(f) + fillA; ctx.fill(); } ctx.lineWidth = w; ctx.strokeStyle = colOf(f); ctx.stroke();
+    };
+    // anchor point inside each fruit: centre of its outline's area (falls back to the box centre)
+    var anchor = r.fruits.map(function (f) {
+      var a = 0, cx = 0, cy = 0, P = f.hull || [];
+      for (var j = 0; j < P.length; j++) { var p = P[j], q = P[(j + 1) % P.length], c = p[0] * q[1] - q[0] * p[1]; a += c; cx += (p[0] + q[0]) * c; cy += (p[1] + q[1]) * c; }
+      return Math.abs(a) > 1 ? [cx / (3 * a), cy / (3 * a)] : [(f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2];
     });
-    r.fruits.forEach(function (f) {   // labels after all outlines, so no outline is drawn over a label
-      var col = f.k3 >= 0 ? C3[f.k3] : "#555";
-      var txt = f.i + " " + (f.k3 >= 0 ? t("s3")[f.k3] + " " + Math.round(100 * f.p3[f.k3]) + "%" : "?"), tw = ctx.measureText(txt).width + 12, th = fs + 8;
-      var lx = Math.min(Math.max(0, f.x0), W - tw), ly = f.y0 - th - 3; if (ly < 0) ly = Math.min(H - th, f.y0 + 3);
-      for (var tries = 0; tries < 12; tries++) {
-        var hit = null; placed.forEach(function (q) { if (lx < q[0] + q[2] && lx + tw > q[0] && ly < q[1] + q[3] && ly + th > q[1]) hit = q; });
-        if (!hit) break; ly = hit[1] + hit[3] + 2; if (ly + th > H) { ly = Math.max(0, hit[1] - th - 2); lx = Math.min(W - tw, hit[0] + hit[2] + 2); }
+    if (form.outline) r.fruits.forEach(function (f, i) { outline(f, i === photo.sel ? "44" : "22", i === photo.sel ? lw * 2 : lw); });
+    else if (photo.sel >= 0 && r.fruits[photo.sel]) outline(r.fruits[photo.sel], "33", lw);   // tapped fruit still shows its edge
+    // place each label off the fruit, near it, clear of other labels and of every fruit's dot
+    var placed = [], ov = function (x, y, w, h, q) { return x < q[0] + q[2] && x + w > q[0] && y < q[1] + q[3] && y + h > q[1]; };
+    var labels = r.fruits.map(function (f, i) {
+      var txt = f.i + " " + (f.k3 >= 0 ? t("s3")[f.k3] + " " + Math.round(100 * f.p3[f.k3]) + "%" : "?"), tw = ctx.measureText(txt).width + 12;
+      var ax = anchor[i][0], ay = anchor[i][1], rw = (f.x1 - f.x0) / 2, rh = (f.y1 - f.y0) / 2, best = null, bestCost = 1e18;
+      for (var ring = 0; ring < 6; ring++) {
+        var gap = 6 * k + ring * th * 0.9;
+        for (var a = 0; a < 16; a++) {
+          var ang = -Math.PI / 2 + a * Math.PI / 8, ux = Math.cos(ang), uy = Math.sin(ang);
+          var px = ax + ux * (rw + gap), py = ay + uy * (rh + gap);              // a point just outside the fruit
+          var x = ux > 0.3 ? px : ux < -0.3 ? px - tw : px - tw / 2, y = uy > 0.3 ? py : uy < -0.3 ? py - th : py - th / 2;
+          x = Math.min(Math.max(0, x), W - tw); y = Math.min(Math.max(0, y), H - th);
+          var cost = Math.hypot(x + tw / 2 - ax, y + th / 2 - ay) + (ang === -Math.PI / 2 ? 0 : 2);
+          placed.forEach(function (q) { if (ov(x - 2, y - 2, tw + 4, th + 4, q)) cost += 1e6; });
+          anchor.forEach(function (c) { if (ov(x, y, tw, th, [c[0] - dot * 2, c[1] - dot * 2, dot * 4, dot * 4])) cost += 1e5; });
+          if (ov(x, y, tw, th, [ax - dot * 2, ay - dot * 2, dot * 4, dot * 4])) cost += 1e6;
+          if (cost < bestCost) { bestCost = cost; best = [x, y]; }
+        }
+        if (bestCost < 1e5) break;
       }
-      placed.push([lx, ly, tw, th]);
-      ctx.fillStyle = col; ctx.fillRect(lx, ly, tw, th); ctx.fillStyle = "#fff"; ctx.fillText(txt, lx + 6, ly + fs + 1);
+      placed.push([best[0], best[1], tw, th]);
+      return { x: best[0], y: best[1], tw: tw, txt: txt };
+    });
+    // lines first (with a white halo so they show on any background), then dots, then labels on top
+    r.fruits.forEach(function (f, i) {
+      var L = labels[i], ax = anchor[i][0], ay = anchor[i][1];
+      var ex = Math.min(Math.max(ax, L.x), L.x + L.tw), ey = Math.min(Math.max(ay, L.y), L.y + th);   // nearest point of the label
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ex, ey);
+      ctx.lineWidth = lw + 2 * Math.max(1, Math.round(k)); ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.stroke();
+      ctx.lineWidth = Math.max(1.5, lw * 0.7); ctx.strokeStyle = colOf(f); ctx.stroke();
+    });
+    r.fruits.forEach(function (f, i) {
+      ctx.beginPath(); ctx.arc(anchor[i][0], anchor[i][1], i === photo.sel ? dot * 1.5 : dot, 0, 2 * Math.PI);
+      ctx.fillStyle = colOf(f); ctx.fill(); ctx.lineWidth = Math.max(1.5, k * 1.5); ctx.strokeStyle = "#fff"; ctx.stroke();
+    });
+    r.fruits.forEach(function (f, i) {
+      var L = labels[i]; ctx.fillStyle = colOf(f); ctx.fillRect(L.x, L.y, L.tw, th);
+      if (i === photo.sel) { ctx.lineWidth = Math.max(2, k * 2); ctx.strokeStyle = "#fff"; ctx.strokeRect(L.x, L.y, L.tw, th); }
+      ctx.fillStyle = "#fff"; ctx.fillText(L.txt, L.x + 6, L.y + fs + 1);
     });
   }
   function counts(fr) { var n = [0, 0, 0]; fr.forEach(function (f) { if (f.k3 >= 0) n[f.k3]++; }); return n; }
@@ -344,6 +396,7 @@
       }).join("") + "</div>";
     }
     if (r && r.rejected) h += '<p class="note">' + r.rejected + " " + esc(t("rejected")) + "</p>";
+    if (r && r.method) h += '<p class="note">' + esc(r.method === "net" ? t("mNet") : t("mColour")) + (r.ms ? " · " + (r.ms / 1000).toFixed(1) + " s" : "") + "</p>";
     h += '<p class="note">' + esc(t("accNote")) + "</p>";
     box.innerHTML = h;
     var cv = $("cv"); drawPhoto(cv);
@@ -393,6 +446,7 @@
   }
   function onInput(e) {
     var el = e.target;
+    if (el.id === "i-outline") { form.outline = el.checked; saveDraft(); if (photo && photo.res) renderPhoto(); return; }
     if (el.id === "i-field") { form.field = el.checked; saveDraft(); if (photo && e.type === "change") analyse(); return; }
     if (el.type === "file") return;
     if (el.name) { form[el.name] = el.value; el.classList.remove("req-miss"); }
@@ -420,7 +474,7 @@
     var fr = r.fruits.map(function (f, i) {
       return { i: f.i, label: f.k3 >= 0 ? T.en.s3[f.k3] : "", p: f.p3 ? f.p3.map(function (v) { return round(v, 3); }) : null,
         usda: f.k6 >= 0 ? T.en.s6[f.k6] : "", usda_p: f.p6 ? round(f.p6[f.k6], 3) : null,
-        you: photo.you[i] == null ? "" : T.en.s3[photo.you[i]], box: [f.x0, f.y0, f.x1, f.y1], cut: f.touch ? 1 : 0 };
+        you: photo.you[i] == null ? "" : T.en.s3[photo.you[i]], box: [f.x0, f.y0, f.x1, f.y1], cut: f.touch ? 1 : 0, conf: f.conf == null ? "" : round(f.conf, 3) };
     });
     var yc = photo.you.filter(function (v) { return v != null; }).length, ag = photo.you.filter(function (v, i) { return v != null && v === r.fruits[i].k3; }).length;
     return {
@@ -429,6 +483,7 @@
       created_at: now, updated_at: now, graded_at: isoWithOffset(form.graded_at), _graded_local: form.graded_at,
       farm: (form.farm || "").trim(), lot_id: (form.lot_id || "").trim().toUpperCase(),
       lat: form.lat == null ? null : form.lat, lng: form.lng == null ? null : form.lng, gps_acc_m: form.gps_acc_m == null ? null : form.gps_acc_m,
+      outliner: r.method === "net" ? OUTLINER.name + " " + OUTLINER.sha.slice(0, 12) : "colour rule v1",
       photo_name: photo.name, field_mode: form.field ? 1 : 0, n_fruit: r.fruits.length, n_unripe: n[0], n_mid_ripe: n[1], n_ripe: n[2],
       n_cut_edge: r.fruits.filter(function (f) { return f.touch; }).length, n_your_call: yc, n_agree: ag,
       fruits_json: JSON.stringify(fr), notes: (form.notes || "").trim(), _thumb: thumb(), _status: syncOn() ? "pending" : "local"
@@ -446,7 +501,7 @@
     $("btn-save").disabled = true;
     store.put(rec).then(function () {
       LS.set("tg.lastIdent", { grader: rec.grader, farm: rec.farm, phone: rec.phone });
-      var keep = { grader: form.grader, phone: form.phone, farm: form.farm, field: form.field };
+      var keep = { grader: form.grader, phone: form.phone, farm: form.farm, field: form.field, outline: form.outline };
       form = blankForm(); Object.assign(form, keep); saveDraft(); photo = null;
       return reload();
     }).then(function () {
@@ -456,7 +511,7 @@
   }
   function onClear() {
     if (!confirm(t("confirmClear"))) return;
-    var keep = { grader: form.grader, phone: form.phone, farm: form.farm, field: form.field };
+    var keep = { grader: form.grader, phone: form.phone, farm: form.farm, field: form.field, outline: form.outline };
     form = blankForm(); Object.assign(form, keep); saveDraft(); photo = null; render();
   }
 
@@ -493,11 +548,11 @@
     var q = function (v) { v = v == null ? "" : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }, rows, cols;
     if (!perFruit) { cols = COLUMNS.concat(["_status", "_synced_at"]); rows = records.map(function (r) { return cols.map(function (c) { return q(r[c]); }).join(","); }); }
     else {
-      cols = ["record_id", "graded_at", "farm", "lot_id", "grader", "fruit", "label", "p_unripe", "p_mid_ripe", "p_ripe", "usda_stage", "usda_p", "your_call", "x0", "y0", "x1", "y1", "cut_by_edge"];
+      cols = ["record_id", "graded_at", "farm", "lot_id", "grader", "fruit", "label", "p_unripe", "p_mid_ripe", "p_ripe", "usda_stage", "usda_p", "your_call", "x0", "y0", "x1", "y1", "cut_by_edge", "outline_conf"];
       rows = [];
       records.forEach(function (r) {
         var fr = []; try { fr = JSON.parse(r.fruits_json || "[]"); } catch (e) {}
-        fr.forEach(function (f) { var p = f.p || ["", "", ""]; rows.push([r.record_id, r.graded_at, r.farm, r.lot_id, r.grader, f.i, f.label, p[0], p[1], p[2], f.usda, f.usda_p, f.you].concat(f.box, [f.cut]).map(q).join(",")); });
+        fr.forEach(function (f) { var p = f.p || ["", "", ""]; rows.push([r.record_id, r.graded_at, r.farm, r.lot_id, r.grader, f.i, f.label, p[0], p[1], p[2], f.usda, f.usda_p, f.you].concat(f.box, [f.cut, f.conf == null ? "" : f.conf]).map(q).join(",")); });
       });
     }
     var csv = "﻿" + cols.join(",") + "\n" + rows.join("\n");
@@ -515,7 +570,10 @@
     h += "<fieldset><legend>" + esc(t("models")) + "</legend>" + Object.keys(MODEL_FILES).map(function (k) {
       var st = modelState[k], lbl = { ok: t("mOk"), bad: t("mBad"), unchecked: t("mUnchecked"), missing: t("mMissing"), loading: t("mLoading") }[st];
       return '<p class="note"><b>' + esc(MODEL_FILES[k].name) + "</b> · " + esc(lbl) + "<br><code>" + esc(MODEL_FILES[k].sha.slice(0, 16)) + "…</code></p>";
-    }).join("") + '<p class="note">' + esc(t("accNote")) + "</p></fieldset>";
+    }).join("") + (function () {
+      var st = modelState.seg, lbl = { ok: t("mOk"), bad: t("mBad"), unchecked: t("mUnchecked"), missing: t("mMissing"), loading: t("mLoading") }[st] || st;
+      return '<p class="note"><b>' + esc(t("outliner")) + ": " + esc(OUTLINER.name) + "</b> · " + esc(lbl) + "<br><code>" + esc(OUTLINER.sha.slice(0, 16)) + "…</code></p>";
+    })() + '<p class="note">' + esc(t("accNote")) + "</p></fieldset>";
     h += "<fieldset><legend>" + esc(t("storage")) + '</legend><p class="note">' + esc(persisted ? t("persisted") : t("notPersisted")) + '</p><p class="note">' +
       esc(t("version")) + " " + esc(APP_VERSION) + " · " + esc(deviceInfo()) + "</p></fieldset>";
     $("view").innerHTML = h;
@@ -594,9 +652,13 @@
     });
   }
   Promise.all([loadModels(), reload()]).then(function () { render(); sync(); if (photo && photo.res) analyse(); });
+  loadOutliner().then(function () { if (tab === "set") render(); });
   render();
   /* test hook: grade an ImageData exactly as a photo would be graded */
   window.__tomato = { models: function () { return MODELS; }, modelState: function () { return modelState; }, records: function () { return records; },
     gradeImageData: function (img, name) { photo = { name: name || "test.png", img: img, res: null, you: [], sel: -1 }; if (tab !== "form") { tab = "form"; render(); } analyse(); return photo.res; },
+    gradeAsync: function (img, name) { var p = { name: name || "test.png", img: img, res: null, you: [], sel: -1 }; photo = p; if (tab !== "form") { tab = "form"; render(); } analyse();
+      return new Promise(function (ok) { (function w() { if (p.res) ok(p.res); else setTimeout(w, 20); })(); }); },
+    outlinerReady: function () { return window.SEG && SEG.ready(); },
     setYou: function (i, c) { if (photo) { photo.you[i] = c; renderPhoto(); } } };
 })();

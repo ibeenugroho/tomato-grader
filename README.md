@@ -6,13 +6,13 @@ Built on the KAIMEA Collector shell (offline storage, Google Sheet sync, install
 
 ## What it does
 
-- **Take or choose a photo.** The app finds each tomato, splits touching fruit apart, draws an outline and a label, and counts Unripe / Mid-ripe / Ripe.
+- **Take or choose a photo.** A small neural network (v1.1) finds and outlines each tomato, including touching fruit in clusters on the plant; each outline is then graded and labelled, and the app counts Unripe / Mid-ripe / Ripe. If the network cannot load, the older colour rule outlines fruit instead.
 - **Tap a fruit** to highlight it. Each fruit shows the model's three-stage label, its USDA stage and how sure the model is.
 - **Your call (optional).** Tap your own grade for any fruit. The app records how often the model agrees with you, so testing on your phone builds a validation set.
 - **Saves on the phone first** (IndexedDB). Records keep a small picture with the outlines; the photo itself is never sent.
 - **Download CSV** per photo or per fruit from the Records tab.
 - **Google Sheet sync (optional).** Works exactly like KAIMEA Collector, into its own `tomato_gradings` tab.
-- **Models are frozen and checked.** Both model files are checked against their SHA-256 on load (Settings shows "verified").
+- **Models are frozen and checked.** All three model files are checked against their SHA-256 on load (Settings shows "verified").
 
 ## Models (frozen v1, 10 Dec 2026)
 
@@ -21,11 +21,21 @@ Built on the KAIMEA Collector shell (offline storage, Google Sheet sync, install
 | `models/tomato_ripeness3_hgb_v1.json` | three stages | 89% correct; never unripe for ripe or ripe for unripe |
 | `models/tomato_ripeness_hgb_v1.json` | USDA six stages | exact stage 65%, within one stage 98% |
 
-Both were trained on 1,616 single fruit from the IEEE tomato maturity set (Roboflow export, CC BY 4.0). Outlining: 300 of 300 single fruit and 185 of 185 fruit in 40 multi-fruit photos found on plain backgrounds; it does not work on leafy greenhouse or field scenes (3–6% found). Accuracy on your own camera and lighting has not been measured yet: the "Your call" buttons are there to measure it.
+Both were trained on 1,616 single fruit from the IEEE tomato maturity set (Roboflow export, CC BY 4.0). Accuracy on your own camera and lighting has not been measured yet: the "Your call" buttons are there to measure it.
+
+### Fruit outliner (v1.1, 11 Dec 2026)
+
+| File | What | Tested on photos kept out of training |
+|---|---|---|
+| `models/tomato_outline_yolo11n_v1.onnx` | finds and outlines fruit (YOLO11n-seg, 512 px) | greenhouse (Laboro test, 161 photos, 1,996 fruit): 80% of fruit found, 89% of outlines are fruit (colour rule: 3–6%); plain background: 300/300 single fruit, 185/185 in 40 multi-fruit photos |
+
+Fine-tuned from Ultralytics' COCO-pretrained YOLO11n-seg on the Laboro Tomato training photos (CC BY-NC 4.0, so **non-commercial use only**). Runs on the phone with onnxruntime-web (MIT), about 0.3–0.5 s per photo on a laptop browser; phones are slower.
+
+**Known limit:** the ripeness models were trained on single fruit on plain backgrounds. On greenhouse photos the outlines are good, but green fruit are often graded Ripe (on Laboro test photos only 35% of labels agreed, and 673 green fruit were called Ripe). Use the "Your call" buttons on plant photos.
 
 ## Best photos
 
-Plain light background (white paper), even daylight or shade, no flash, fruit not overlapping, whole fruit in the frame.
+On the plant or on a table, even daylight or shade, no flash, close enough that each fruit is clear. Ripeness grading is most reliable on a plain light background. Do not photograph a screen: the stripes (moiré) disturb both outlines and colours.
 
 ## Setup
 
@@ -33,7 +43,7 @@ Plain light background (white paper), even daylight or shade, no flash, fruit no
 **GitHub Pages:** create a repository, upload every file in this folder (keep the folders), then **Settings → Pages → Deploy from branch (main, / root)**. The app is at `https://<user>.github.io/<repo>/`. Netlify Drop or Cloudflare Pages also work.
 
 ### 2. Install on the phone
-Open the link in Chrome, wait for it to load fully once (this saves the app and both models for offline use), then **⋮ → Install app / Add to Home screen**.
+Open the link in Chrome, wait for it to load fully once (this saves the app and all models, about 26 MB, for offline use), then **⋮ → Install app / Add to Home screen**.
 
 ### 3. Google Sheet (optional)
 Without it, gradings stay on the phone and you download CSVs. To send them to a sheet:
@@ -48,4 +58,4 @@ As in KAIMEA, anyone with the app link can read `config.js`; the key can only ad
 Bump `CACHE` in `sw.js` and `APP_VERSION` in `config.js`, then upload. Phones pick up the new version the next time the app is opened with signal; saved records are kept. Never edit the model files: a retrained model is a new file name (v2) with a new checksum in `app.js`.
 
 ## Files
-`index.html` (layout and styles), `app.js` (app: storage, screens, sync), `grader.js` (fruit finder and models; copied unchanged from the tested grader page), `models/` (frozen models), `sw.js` (offline cache), `config.js`, `manifest.webmanifest`, `icons/`, `google-apps-script/Code.gs`.
+`index.html` (layout and styles), `app.js` (app: storage, screens, sync), `grader.js` (colour fruit finder and ripeness models, plus grading inside network outlines), `seg.js` (fruit outliner), `vendor/ort/` (onnxruntime-web, MIT), `models/` (frozen models), `sw.js` (offline cache), `config.js`, `manifest.webmanifest`, `icons/`, `google-apps-script/Code.gs`.

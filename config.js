@@ -9,5 +9,5 @@
 window.TG_CONFIG = {
   SHEET_ENDPOINT: "",
   FARMER_KEY: "",
-  APP_VERSION: "1.0.2"
+  APP_VERSION: "1.1.1"
 };
